@@ -2,6 +2,35 @@
 
 First implementation step: generate realistic chatbot query scenarios with GPT-6 Luna and optionally generate follow-ups from actual conversation history. Detailed personas are deferred; topic, intent, and query are sufficient for the initial performance workload.
 
+## Architecture flow
+
+```mermaid
+flowchart TD
+    Client["API client / Swagger UI"] --> API["FastAPI: request validation"]
+    API --> Route{"Endpoint / mode"}
+    Route -->|POST /api/v1/ai/scenarios| Scenarios["QueryService: build scenario prompt"]
+    Route -->|POST /api/v1/ai/followup: adaptive| Followup["QueryService: build prompt from conversation history"]
+    Route -->|POST /api/v1/ai/followup: repeat_exact| Repeat["Return original query with zero token usage"]
+    Scenarios --> Provider["LunaProvider: configuration check and concurrency limit"]
+    Followup --> Provider
+    Config["Settings from environment / .env"] --> Provider
+    Provider --> OpenAI["OpenAI Responses API: GPT-6 Luna, structured output"]
+    OpenAI --> Parsed["Validate completion and structured output; extract token usage"]
+    Parsed --> Result["QueryService: assemble response; check scenario count and duplicates for batches"]
+    Result --> Response["JSON response: scenarios or next query, model and token usage"]
+    Repeat --> Response
+    Response --> Client
+    API -->|Invalid request| Error["JSON error response"]
+    Provider -->|Configuration, capacity or provider failure| Error
+    Parsed -->|Incomplete, refused or invalid output| Error
+    Result -->|Wrong count or duplicate queries| Error
+    Error --> Client
+    Route -->|GET /health| Health["Report model and AI configuration status"]
+    Health --> Client
+```
+
+This flow describes the current AI query-generation backend. The chatbot URL is request data; the backend does not visit the target chatbot. Browser discovery, virtual-user orchestration, workload storage, chatbot execution, timing measurements, and performance reports are planned components and are not implemented yet.
+
 ## Run locally (PowerShell, Python 3.10+)
 
 ```powershell
