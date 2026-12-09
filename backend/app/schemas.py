@@ -33,6 +33,8 @@ class GenerateRequest(Model):
     count: int = Field(default=5, ge=1, le=25, strict=True)
     language: ShortText = "English"
     focus: ShortText | None = None
+    # When no context is supplied, visit the URL in a headless browser to discover it.
+    discover: bool = True
 
     @model_validator(mode="after")
     def reject_credentials(self):
@@ -44,10 +46,39 @@ class GenerateRequest(Model):
 class GenerateResponse(Model):
     batch_id: str
     model: str
-    context_source: Literal["provided", "url_only"]
+    context_source: Literal["provided", "discovered", "url_only"]
     warnings: list[str]
     scenarios: list[QueryScenario]
     usage: Usage
+
+
+class DiscoveryRequest(Model):
+    chatbot_url: HttpUrl
+
+    @model_validator(mode="after")
+    def reject_credentials(self):
+        if self.chatbot_url.username or self.chatbot_url.password:
+            raise ValueError("Use a URL without embedded credentials.")
+        return self
+
+
+class ChatSignals(Model):
+    chat_input_detected: bool
+    input_hints: list[str]
+    widget_providers: list[str]
+
+
+class DiscoveryResponse(Model):
+    requested_url: str
+    final_url: str
+    http_status: int | None
+    title: str | None
+    description: str | None
+    language: str | None
+    signals: ChatSignals
+    context: str
+    warnings: list[str]
+    elapsed_ms: int
 
 
 class Turn(Model):

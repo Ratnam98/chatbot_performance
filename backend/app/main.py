@@ -5,29 +5,46 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from .config import Settings
+from .discovery import BrowserDiscoverer
 from .provider import AIError, LunaProvider
-from .schemas import FollowupRequest, FollowupResponse, GenerateRequest, GenerateResponse
+from .schemas import (
+    DiscoveryRequest,
+    DiscoveryResponse,
+    FollowupRequest,
+    FollowupResponse,
+    GenerateRequest,
+    GenerateResponse,
+)
 from .service import QueryService
 
 
-def create_app(settings: Settings | None = None, provider: LunaProvider | None = None):
+def create_app(
+    settings: Settings | None = None,
+    provider: LunaProvider | None = None,
+    discoverer: BrowserDiscoverer | None = None,
+):
     settings = settings or Settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         active_provider = provider if provider is not None else LunaProvider(settings)
+        # The browser itself starts lazily on the first discovery request.
+        active_discoverer = discoverer if discoverer is not None else BrowserDiscoverer(settings)
         app.state.provider = active_provider
-        app.state.service = QueryService(active_provider)
+        app.state.discoverer = active_discoverer
+        app.state.service = QueryService(active_provider, active_discoverer)
         try:
             yield
         finally:
             if provider is None:
                 await active_provider.close()
+            if discoverer is None:
+                await active_discoverer.close()
 
     app = FastAPI(
         title="Chatbot Performance — AI Backend",
-        version="0.1.0",
-        description="Step 1: generate query scenarios and optional conversation follow-ups with Luna.",
+        version="0.2.0",
+        description="Discover chatbot context, generate query scenarios and optional conversation follow-ups with Luna.",
         lifespan=lifespan,
     )
 
@@ -48,6 +65,10 @@ def create_app(settings: Settings | None = None, provider: LunaProvider | None =
             "model": settings.openai_model,
             "ai_configured": request.app.state.provider.client is not None,
         }
+
+    @app.post("/api/v1/discovery", response_model=DiscoveryResponse)
+    async def discovery(payload: DiscoveryRequest, request: Request):
+        return await request.app.state.discoverer.discover(str(payload.chatbot_url))
 
     @app.post("/api/v1/ai/scenarios", response_model=GenerateResponse)
     async def scenarios(payload: GenerateRequest, request: Request):

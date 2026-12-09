@@ -47,9 +47,12 @@ class LunaProvider:
         finally:
             self._slots.release()
 
-    async def generate(self, instructions: str, payload: dict, schema: type[Model]):
+    def ensure_configured(self):
         if self.client is None:
             raise AIError("ai_not_configured", "Set OPENAI_API_KEY in the project .env file.", 503)
+
+    async def generate(self, instructions: str, payload: dict, schema: type[Model]):
+        self.ensure_configured()
         try:
             async with self._slot():
                 response = await self.client.responses.parse(
